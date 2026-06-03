@@ -4,27 +4,37 @@ namespace App\Http\Controllers;
 
 use App\Models\Note;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class NoteController extends Controller
 {
     /**
      * Display a listing of the resource.
      */
-     public function index(Request $request)
+    public function index(Request $request)
     {
         $query = Auth::user()->notes();
-        
+
         if ($request->filled('q')) {
             $query->where('title', 'like', '%' . $request->q . '%');
         }
-        
+
 
         $notes = $query->orderBy('is_pinned', 'desc')
-                       ->orderBy('updated_at', 'desc')
-                       ->paginate(20);
+            ->orderBy('updated_at', 'desc')
+            ->paginate(20);
 
-                       
-                       
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'data' => $notes->items(),
+                'links_html' => $notes->links('pagination::tailwind')->render(),
+                'current_page' => $notes->currentPage(),
+                'last_page' => $notes->lastPage(),
+                'total' => $notes->total()
+            ]);
+        }
+
+
         return view('notes.index', compact('notes'));
     }
 
@@ -46,11 +56,11 @@ class NoteController extends Controller
             'content' => 'nullable|string',
             'color' => ['nullable', 'regex:/^#([A-Fa-f0-9]{6})$/']
         ]);
-        
+
         $validated['color'] = $validated['color'] ?? '#6366f1';
-        
+
         Auth::user()->notes()->create($validated);
-        
+
         return redirect()->route('notes.index')->with('success', 'Заметка успешно создана!');
     }
 
@@ -72,15 +82,17 @@ class NoteController extends Controller
     public function update(Request $request, Note $note)
     {
         if ($note->user_id !== Auth::id()) abort(403);
-        
+
         $validated = $request->validate([
             'title' => 'required|max:255',
             'content' => 'nullable|string',
             'color' => ['nullable', 'regex:/^#([A-Fa-f0-9]{6})$/']
         ]);
-        
+
+        $validated['color'] = $validated['color'] ?? '#6366f1';
+
         $note->update($validated);
-        
+
         return redirect()->route('notes.index')->with('success', 'Заметка обновлена!');
     }
 
@@ -90,9 +102,9 @@ class NoteController extends Controller
     public function destroy(Note $note)
     {
         if ($note->user_id !== Auth::id()) abort(403);
-        
+
         $note->delete();
-        
+
         return redirect()->route('notes.index')->with('success', 'Заметка удалена.');
     }
 
@@ -101,10 +113,10 @@ class NoteController extends Controller
         if ($note->user_id !== Auth::id()) {
             return response()->json(['error' => 'Forbidden'], 403);
         }
-        
+
         $note->is_pinned = !$note->is_pinned;
         $note->save();
-        
+
         return response()->json([
             'success' => true,
             'is_pinned' => $note->is_pinned
